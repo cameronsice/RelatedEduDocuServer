@@ -74,6 +74,27 @@ def _identify_document_type(
     return _normalize_document_type(db, None), usage
 
 
+def _student_id_from_filename(filename: Optional[str]) -> Optional[str]:
+    """
+    Return a checksum-valid SA ID from the file name, if there is one.
+
+    Scans are often named "<13-digit ID> <student name> m1.pdf", so this is a
+    free, reliable source for the ID before any AI is used. Only a standalone
+    13-digit run (not part of a longer number) that passes the ID checksum
+    counts, so a mistyped ID in the file name is ignored.
+    """
+    if not filename:
+        return None
+    for match in re.finditer(r"(?<!\d)(\d{13})(?!\d)", Path(filename).name):
+        if validate_sa_id(match.group(1)):
+            return match.group(1)
+    return None
+
+
+def _type_has_field(type_config: dict, key: str) -> bool:
+    return any(f.get("key") == key for f in type_config.get("fields", []))
+
+
 def _extract_student_id_fallback(ocr_text: Optional[str]) -> Optional[str]:
     """Extract first 13-digit number from text as fallback for student ID."""
     if not ocr_text:
@@ -445,6 +466,30 @@ def delete_document(document_id: UUID, db: Session = Depends(get_db)):
     return {"message": "Document deleted successfully"}
 
 
+@router.post("/{document_id:uuid}/retry-ai", response_model=DocumentResponse)
+def retry_ai_extraction(document_id: UUID, db: Session = Depends(get_db)):
+    """
+    Re-run the AI tier for a document whose AI call failed or was skipped
+    (e.g. the provider ran out of credits, rate limits, daily call limit).
+
+    Only fills fields that are still empty - values already on the document
+    (from the rules tier or typed in by a reviewer) are kept. Reuses the stored
+    OCR text, so no re-OCR is needed.
+    """
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    try:
+        retry_ai_for_document(db, document)
+        return build_document_response(db, document)
+    except HTTPException:
+        raise
+    except Exception as exc:  # surface the real cause instead of a bare 500
+        db.rollback()
+        logger.exception("AI retry failed for %s", document_id)
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}"[:300])
+
+
 @router.get("/{document_id:uuid}/file")
 def get_document_file(document_id: UUID, db: Session = Depends(get_db)):
     """Download the original document file."""
@@ -580,6 +625,11 @@ def process_document(
 
     # 4. Tier 1 — deterministic rules extraction.
     values = dict(rules_extractor.extract(ocr_text, type_config))
+    if not values.get("student_id") and _type_has_field(type_config, "student_id"):
+        filename_id = _student_id_from_filename(source_name)
+        if filename_id:
+            values["student_id"] = filename_id
+            logger.info("Student ID taken from filename: %s", source_name)
 
     required_keys = document_type_service.required_field_keys(db, document_type)
     missing_required = [k for k in required_keys if not values.get(k)]
@@ -617,8 +667,11 @@ def process_document(
     values["document_date"] = document_date.isoformat()
 
     # 8. Review gate: missing required fields, or AI was uncertain.
+    # A failed/skipped AI call reports confidence 0.0; that is not "the model
+    # was unsure", so don't let it add a misleading low-confidence reason.
+    review_confidence = None if (ai_error or ai_skipped) else confidence
     requires_review, review_reason = determine_review_status(
-        db, document_type, values, confidence
+        db, document_type, values, review_confidence
     )
     if used_ai and not requires_review and confidence < CONFIDENCE_THRESHOLD:
         requires_review = True
@@ -687,3 +740,106 @@ def process_document(
     )
     return document
 
+
+
+def retry_ai_for_document(db: Session, document: Document) -> Document:
+    """Re-run AI extraction for an existing document, filling empty fields only."""
+    file_path = storage_service.get_document_path(document.stored_path)
+    if not file_path:
+        raise HTTPException(status_code=404, detail="Stored file not found")
+
+    ai_config = settings_service.ai_config(db)
+    if not (ai_config.get("enabled") and ai_config.get("api_key")):
+        raise HTTPException(status_code=400, detail="AI is disabled or has no API key (see Settings)")
+
+    type_config = document_type_service.get_type(db, document.document_type) or {}
+    max_pages = int(type_config.get("max_pages", 1) or 1)
+    ocr_text = document.ocr_text or ocr_service.extract_text(file_path, max_pages=max_pages)
+
+    # Free first: take the student ID from the file name before asking the AI.
+    if not document.student_id and _type_has_field(type_config, "student_id"):
+        filename_id = _student_id_from_filename(document.original_filename)
+        if filename_id:
+            document.student_id = filename_id
+            logger.info("Student ID taken from filename for %s", document.id)
+
+    values = {k: getattr(document, k) for k in CORE_FIELD_KEYS if getattr(document, k)}
+    values.update({k: v for k, v in field_values.get_values(db, document.id).items() if v})
+    required_keys = document_type_service.required_field_keys(db, document.document_type)
+
+    ai_error = None
+    ai_skipped = None
+    confidence = document.extraction_confidence
+    if [k for k in required_keys if not values.get(k)]:
+        result = ai_extractor_service.extract(
+            db, file_path, type_config, ai_config, ocr_text, required_keys, known_values=values
+        )
+        document.ai_input_tokens = (document.ai_input_tokens or 0) + result["input_tokens"] or None
+        document.ai_output_tokens = (document.ai_output_tokens or 0) + result["output_tokens"] or None
+        if result.get("budget_exhausted"):
+            ai_skipped = result.get("error") or "AI daily call limit reached"
+        else:
+            document.ai_used = True
+            ai_error = result.get("error")
+            confidence = float(result.get("confidence") or 0.0)
+        new_values = {}
+        for k, v in result.get("values", {}).items():
+            if values.get(k) or v is None or isinstance(v, (dict, list, bool)):
+                continue  # keep existing values; ignore non-scalar model output
+            v = str(v).strip()[: (20 if k == "student_id" else 255)]
+            if v:
+                new_values[k] = v
+        if new_values.get("student_id") and not validate_sa_id(new_values["student_id"]):
+            new_values.pop("student_id")
+        custom_map = document_type_service.custom_field_map(db, document.document_type)
+        for key, val in new_values.items():
+            if key == "document_date":
+                document.document_date = _parse_document_date(val)
+            elif key in CORE_FIELD_KEYS:
+                setattr(document, key, val)
+            elif key in custom_map:
+                field_values.set_value(db, document.id, key, custom_map[key]["data_type"], val)
+        db.flush()
+        logger.info(
+            "AI retry for %s: filled %s, error=%s, skipped=%s",
+            document.id, sorted(new_values), ai_error, ai_skipped,
+        )
+
+    document.extraction_error = ai_error
+    if not (ai_error or ai_skipped):
+        document.extraction_confidence = confidence
+
+    was_in_review = document.requires_review
+    refresh_review_status(db, document)
+    if not document.requires_review and document.ai_used and not (ai_error or ai_skipped)             and confidence is not None and confidence < CONFIDENCE_THRESHOLD:
+        document.requires_review = True
+        document.review_reason = f"Low AI confidence ({confidence:.2f} < {CONFIDENCE_THRESHOLD:.2f})"
+    if ai_error:
+        document.requires_review = True
+        document.review_reason = (
+            f"AI extraction failed; {document.review_reason}" if document.review_reason else "AI extraction failed"
+        )
+    if ai_skipped:
+        document.requires_review = True
+        document.review_reason = (
+            f"AI skipped ({ai_skipped}); {document.review_reason}" if document.review_reason
+            else f"AI skipped ({ai_skipped})"
+        )
+
+    if was_in_review and not document.requires_review:
+        document.stored_path = storage_service.move_to_final_storage(document.stored_path)
+        find_and_delete_original_file(document.original_filename)
+    elif document.requires_review and not was_in_review:
+        document.stored_path = storage_service.move_to_review_storage(document.stored_path)
+    document.stored_path = storage_service.rename_to_descriptive(
+        document.stored_path,
+        student_name=document.student_name,
+        course_name=document.course_name,
+        document_type=document.document_type,
+        student_id=document.student_id,
+    )
+
+    document.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(document)
+    return document

@@ -157,6 +157,17 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Set up templates
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
+
+def _static_version() -> str:
+    """Newest mtime of the CSS/JS assets, used as a ?v= cache-buster so
+    browsers pick up new styles/scripts after an update instead of a stale copy."""
+    static_dir = Path(__file__).resolve().parent.parent / "static"
+    mtimes = [f.stat().st_mtime for f in static_dir.glob("*/*") if f.suffix in (".css", ".js")]
+    return str(int(max(mtimes))) if mtimes else "1"
+
+
+templates.env.globals["static_version"] = _static_version()
+
 # Include routers
 app.include_router(documents.router)
 app.include_router(search.router)

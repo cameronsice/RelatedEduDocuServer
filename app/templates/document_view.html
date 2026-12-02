@@ -46,6 +46,10 @@
             {% if document.extraction_error %}
             <div class="alert alert-danger">
                 <strong>AI extraction error:</strong> {{ document.extraction_error }}
+                <div style="margin-top:8px;">
+                    <button type="button" id="retry-ai-btn" class="btn btn-secondary btn-small">Retry AI</button>
+                    <span class="field-hint">Fills only empty fields; uses AI credits.</span>
+                </div>
             </div>
             {% endif %}
             <form id="edit-form" class="details-form">
@@ -244,6 +248,31 @@ document.addEventListener('DOMContentLoaded', function() {
             showNotification('Error: ' + error.message, 'error');
         }
     });
+
+    // Retry AI (only shown when the last AI call failed)
+    const retryAiBtn = document.getElementById('retry-ai-btn');
+    if (retryAiBtn) {
+        retryAiBtn.addEventListener('click', async () => {
+            retryAiBtn.disabled = true;
+            retryAiBtn.textContent = 'Retrying…';
+            try {
+                const response = await fetch(`/api/documents/${documentId}/retry-ai`, { method: 'POST' });
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`);
+                if (body.extraction_error) {
+                    showNotification('AI still failing: ' + body.extraction_error.slice(0, 120), 'error');
+                    retryAiBtn.disabled = false;
+                    retryAiBtn.textContent = 'Retry AI';
+                } else {
+                    window.location.reload();
+                }
+            } catch (error) {
+                showNotification('Retry failed: ' + error.message, 'error');
+                retryAiBtn.disabled = false;
+                retryAiBtn.textContent = 'Retry AI';
+            }
+        });
+    }
 
     // Delete button
     const deleteBtn = document.getElementById('delete-btn');

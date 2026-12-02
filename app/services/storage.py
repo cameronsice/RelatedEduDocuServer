@@ -234,8 +234,8 @@ class StorageService:
         while True:
             new_name = f"{candidate_stem}{ext}"
             target_file = target_dir / new_name
-            if not target_file.exists():
-                break
+            if not target_file.exists() or target_file.resolve() == path.resolve():
+                break  # free name, or the file already has this name
             counter += 1
             candidate_stem = f"{base_name}_{counter}"
 

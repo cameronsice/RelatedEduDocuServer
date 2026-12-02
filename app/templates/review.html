@@ -6,34 +6,41 @@
 <div class="review-page">
     <header class="page-header">
         <h1>Manual Review Queue</h1>
-        <p class="subtitle">Documents that still need verification</p>
+        <p class="subtitle">Documents the system couldn't finish on its own</p>
     </header>
 
     <div class="review-panel">
+        <div id="ai-failure-banner" class="rq-banner hidden">
+            <div>
+                <strong id="ai-failure-title"></strong>
+                <p id="ai-failure-detail"></p>
+            </div>
+            <div class="rq-banner-actions">
+                <button id="retry-all" class="btn btn-primary btn-small">Retry AI</button>
+                <button id="retry-stop" class="btn btn-secondary btn-small hidden">Stop</button>
+            </div>
+        </div>
+        <div id="retry-status" class="rq-status hidden"></div>
+
         <div class="review-info">
-            <p>Documents enter this queue when the OCR/AI step misses required fields or reports low confidence. Open each record, fill in the missing data, and save changes to remove it from the queue automatically.</p>
+            <p>Each row shows <strong>what's missing</strong> and <strong>why</strong>. If the AI step failed (for example the AI account ran out of credits), use <em>Retry AI</em> once it's fixed. Otherwise open the document, fill in the missing fields and save. It leaves the queue automatically.</p>
             <button id="refresh-queue" class="btn btn-secondary btn-small">Refresh</button>
         </div>
 
-        <div class="documents-table-container">
-            <table class="documents-table">
+        <div class="documents-table-container rq-table-wrap">
+            <table class="documents-table rq-table">
                 <thead>
                     <tr>
-                        <th>Student</th>
-                        <th>Course</th>
-                        <th>Assignment</th>
-                        <th>Type</th>
-                        <th>AI</th>
-                        <th>Reason</th>
-                        <th>Confidence</th>
-                        <th>Updated</th>
-                        <th>Actions</th>
+                        <th>Document</th>
+                        <th>Found so far</th>
+                        <th>Missing</th>
+                        <th>Why it's here</th>
+                        <th>Received</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody id="review-body">
-                    <tr>
-                        <td colspan="9" style="text-align:center;">Loading…</td>
-                    </tr>
+                    <tr><td colspan="6" class="rq-center">Loading…</td></tr>
                 </tbody>
             </table>
         </div>
@@ -53,60 +60,256 @@ document.addEventListener('DOMContentLoaded', function() {
     const tbody = document.getElementById('review-body');
     const emptyState = document.getElementById('review-empty');
     const refreshBtn = document.getElementById('refresh-queue');
+    const banner = document.getElementById('ai-failure-banner');
+    const bannerTitle = document.getElementById('ai-failure-title');
+    const bannerDetail = document.getElementById('ai-failure-detail');
+    const retryAllBtn = document.getElementById('retry-all');
+    const stopBtn = document.getElementById('retry-stop');
+    const statusEl = document.getElementById('retry-status');
+
+    let docs = [];
+    let typeLabels = {};
+    let stopRequested = false;
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const typeLabel = (t) => typeLabels[t] || (t ? t.toUpperCase() : 'POE');
+
+    // Turn a raw provider error into something a person can act on.
+    function friendlyError(err) {
+        if (!err) return null;
+        if (/no credits|insufficient_quota|billing|credit/i.test(err)) return { short: 'AI out of credits', fix: 'Top up the AI account, then retry.' };
+        if (/401|invalid.*api.?key|authentication|unauthori/i.test(err)) return { short: 'AI key rejected', fix: 'Check the API key in Settings, then retry.' };
+        if (/429|rate.?limit/i.test(err)) return { short: 'AI rate limited', fix: 'Wait a few minutes, then retry.' };
+        if (/timeout|timed out/i.test(err)) return { short: 'AI timed out', fix: 'Retry.' };
+        if (/PDFPageCount|trailer dictionary|xref/i.test(err)) return { short: 'Unreadable PDF', fix: 'The file is damaged. Re-scan it, or fill in manually.', noRetry: true };
+        return { short: 'AI error', fix: 'Retry, or fill in manually.' };
+    }
+
+    // Break the stored review_reason ("AI extraction failed; Missing: A, B; Low confidence …")
+    // into its parts.
+    function parseReason(doc) {
+        const reason = doc.review_reason || '';
+        const missingMatch = reason.match(/Missing:\s*([^;]+)/);
+        const missing = missingMatch ? missingMatch[1].split(',').map(s => s.trim()).filter(Boolean) : [];
+        const skipped = reason.match(/AI skipped \(([^)]*)\)/);
+        const aiFailed = !!doc.extraction_error || /AI extraction failed/.test(reason);
+        const lowConf = /Low (AI )?confidence/.test(reason) && !aiFailed && !skipped;
+        return { missing, aiFailed, skipped: skipped ? skipped[1] : null, lowConf };
+    }
+
+    function needsRetry(doc) {
+        const r = parseReason(doc);
+        if (r.aiFailed) return !(friendlyError(doc.extraction_error) || {}).noRetry;
+        return !!r.skipped;
+    }
+
+    function foundSoFar(doc) {
+        const items = [
+            ['Student', doc.student_name],
+            ['ID', doc.student_id],
+            ['Course', doc.course_name],
+        ].filter(([, v]) => v);
+        if (!items.length) return '<span class="rq-muted">Nothing extracted</span>';
+        return items.map(([k, v]) =>
+            `<div class="rq-found" title="${esc(v)}"><span class="rq-muted">${k}:</span> ${esc(v)}</div>`).join('');
+    }
+
+    function whyCell(doc) {
+        const r = parseReason(doc);
+        if (r.aiFailed) {
+            const f = friendlyError(doc.extraction_error) || { short: 'AI error', fix: '' };
+            return `<span class="rq-chip rq-chip-danger" title="${esc(doc.extraction_error || '')}">${esc(f.short)}</span>
+                    <div class="rq-hint">${esc(f.fix)}</div>`;
+        }
+        if (r.skipped) {
+            return `<span class="rq-chip rq-chip-warn" title="${esc(r.skipped)}">AI skipped</span>
+                    <div class="rq-hint">${esc(r.skipped)}. Retry later.</div>`;
+        }
+        if (r.lowConf) {
+            const c = doc.extraction_confidence;
+            return `<span class="rq-chip rq-chip-warn">AI unsure</span>
+                    <div class="rq-hint">Confidence ${c != null ? Math.round(c * 100) + '%' : 'low'}. Check the values.</div>`;
+        }
+        if (!doc.ai_used) {
+            return `<span class="rq-chip">Not read automatically</span>
+                    <div class="rq-hint">Fill in manually.</div>`;
+        }
+        if (r.missing.length) {
+            return `<span class="rq-chip">AI couldn't find ${r.missing.length === 1 ? 'it' : 'them'}</span>
+                    <div class="rq-hint">Open it and fill in the missing fields.</div>`;
+        }
+        return `<span class="rq-chip">Needs a check</span>`;
+    }
+
+    function rowHtml(doc) {
+        const r = parseReason(doc);
+        const missing = r.missing.length
+            ? r.missing.map(m => `<span class="rq-chip rq-chip-missing">${esc(m)}</span>`).join(' ')
+            : '<span class="rq-muted">—</span>';
+        const retry = needsRetry(doc)
+            ? `<button class="btn btn-secondary btn-small rq-retry" data-id="${doc.id}">Retry AI</button>`
+            : '';
+        return `
+            <td class="rq-doc">
+                <a href="/documents/${doc.id}" class="rq-filename" title="${esc(doc.original_filename)}">${esc(doc.original_filename)}</a>
+                <div class="rq-muted">${esc(typeLabel(doc.document_type || 'poe'))}</div>
+            </td>
+            <td class="rq-found-cell">${foundSoFar(doc)}</td>
+            <td>${missing}</td>
+            <td>${whyCell(doc)}</td>
+            <td class="rq-nowrap">${doc.created_at ? new Date(doc.created_at + 'Z').toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td>
+            <td class="cell-actions rq-nowrap">
+                ${retry}
+                <a href="/documents/${doc.id}" class="btn btn-small">Review</a>
+            </td>`;
+    }
+
+    function renderBanner() {
+        const failing = docs.filter(needsRetry);
+        if (!failing.length) { banner.classList.add('hidden'); return; }
+        const groups = {};
+        const damaged = docs.filter(d => d.extraction_error && friendlyError(d.extraction_error).noRetry).length;
+        failing.forEach(d => {
+            const f = d.extraction_error ? friendlyError(d.extraction_error).short : 'AI skipped';
+            groups[f] = (groups[f] || 0) + 1;
+        });
+        const top = Object.entries(groups).sort((a, b) => b[1] - a[1]);
+        const n = failing.length;
+        bannerTitle.textContent = `${n} document${n === 1 ? '' : 's'} couldn't be read by the AI`;
+        const credits = groups['AI out of credits'];
+        bannerDetail.textContent = top.map(([k, c]) => `${c} × ${k}`).join(' · ') +
+            (credits ? '. Once the AI account has credits again, click Retry AI to process them again.' : '. Click Retry AI to try them again.') +
+            (damaged ? ` (${damaged} other${damaged === 1 ? ' has a damaged file' : 's have damaged files'} and need${damaged === 1 ? 's' : ''} a re-scan or manual entry.)` : '');
+        retryAllBtn.textContent = `Retry AI for ${n}`;
+        banner.classList.remove('hidden');
+    }
+
+    function render() {
+        if (!docs.length) {
+            tbody.innerHTML = '';
+            emptyState.classList.remove('hidden');
+            banner.classList.add('hidden');
+            return;
+        }
+        emptyState.classList.add('hidden');
+        tbody.innerHTML = '';
+        docs.forEach(doc => {
+            const tr = document.createElement('tr');
+            tr.dataset.id = doc.id;
+            tr.innerHTML = rowHtml(doc);
+            tbody.appendChild(tr);
+        });
+        renderBanner();
+    }
 
     async function loadQueue() {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;">Loading…</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="rq-center">Loading…</td></tr>';
         emptyState.classList.add('hidden');
         try {
-            const response = await fetch('/api/documents/review-queue?page=1&page_size=100');
+            const response = await fetch('/api/documents/review-queue?page=1&page_size=500');
             const data = await response.json();
-
-            if (!data.documents.length) {
-                tbody.innerHTML = '';
-                emptyState.classList.remove('hidden');
-                return;
-            }
-
-            tbody.innerHTML = '';
-            const typeLabel = (t) => typeLabels[t] || (t ? t.toUpperCase() : 'POE');
-            data.documents.forEach(doc => {
-                const tr = document.createElement('tr');
-                const aiCell = doc.extraction_error
-                    ? `<span class="review-badge" title="${esc(doc.extraction_error)}">⚠ AI error</span>`
-                    : (doc.ai_used ? 'Yes' : '—');
-                const reasonTitle = doc.extraction_error ? ` title="${esc(doc.extraction_error)}"` : '';
-                tr.innerHTML = `
-                    <td>${esc(doc.student_name) || '—'}</td>
-                    <td>${esc(doc.course_name) || '—'}</td>
-                    <td>${esc(doc.assignment_name) || '—'}</td>
-                    <td>${esc(typeLabel(doc.document_type || 'poe'))}</td>
-                    <td>${aiCell}</td>
-                    <td><span class="review-badge"${reasonTitle}>${esc(doc.review_reason) || 'Unknown reason'}</span></td>
-                    <td>${doc.extraction_confidence !== null ? doc.extraction_confidence.toFixed(2) : '—'}</td>
-                    <td>${doc.updated_at ? new Date(doc.updated_at).toLocaleString() : '—'}</td>
-                    <td class="cell-actions">
-                        <a href="/documents/${doc.id}" class="btn btn-small">Review</a>
-                    </td>
-                `;
-                tbody.appendChild(tr);
-            });
+            docs = data.documents || [];
+            render();
         } catch (error) {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--color-danger);">Failed to load review queue.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="rq-center" style="color:var(--color-danger);">Failed to load review queue.</td></tr>';
         }
     }
 
-    let typeLabels = {};
+    function showStatus(html, kind) {
+        statusEl.className = 'rq-status' + (kind ? ' rq-status-' + kind : '');
+        statusEl.innerHTML = html;
+    }
+
+    // Retry one document. Returns the updated doc, or throws with a message.
+    async function retryOne(id) {
+        const res = await fetch(`/api/documents/${id}/retry-ai`, { method: 'POST' });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        return body;
+    }
+
+    function applyResult(updated) {
+        const i = docs.findIndex(d => d.id === updated.id);
+        if (i === -1) return;
+        if (updated.requires_review) docs[i] = updated; else docs.splice(i, 1);
+    }
+
+    tbody.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.rq-retry');
+        if (!btn) return;
+        btn.disabled = true;
+        btn.textContent = 'Retrying…';
+        try {
+            const updated = await retryOne(btn.dataset.id);
+            applyResult(updated);
+            render();
+            if (!updated.requires_review) {
+                showStatus(`✓ <strong>${esc(updated.original_filename)}</strong> was completed by the AI and left the queue.`, 'ok');
+            } else if (updated.extraction_error) {
+                showStatus(`AI still failing: ${esc(friendlyError(updated.extraction_error).short)}.`, 'error');
+            } else {
+                showStatus(`AI ran for <strong>${esc(updated.original_filename)}</strong> but some fields still need a person.`, 'warn');
+            }
+        } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Retry AI';
+            showStatus(`Retry failed: ${esc(err.message)}`, 'error');
+        }
+    });
+
+    retryAllBtn.addEventListener('click', async () => {
+        const targets = docs.filter(needsRetry).map(d => d.id);
+        if (!targets.length) return;
+        if (!confirm(`Re-run the AI on ${targets.length} document(s)? This uses AI credits (one or two calls each).`)) return;
+        stopRequested = false;
+        retryAllBtn.disabled = true;
+        stopBtn.classList.remove('hidden');
+        let cleared = 0, stillNeeds = 0, failed = 0, done = 0;
+        let stopReason = null;
+        for (const id of targets) {
+            if (stopRequested) { stopReason = 'Stopped.'; break; }
+            showStatus(`Retrying ${done + 1} of ${targets.length}…`);
+            try {
+                const updated = await retryOne(id);
+                applyResult(updated);
+                if (!updated.requires_review) cleared++;
+                else if (updated.extraction_error || /AI skipped/.test(updated.review_reason || '')) {
+                    failed++;
+                    // Same account-level failure again (credits, key, budget) — stop instead of burning through the list.
+                    const f = updated.extraction_error ? friendlyError(updated.extraction_error).short : 'AI daily call limit reached';
+                    if (/credits|key|skipped|limit/i.test(f) || !updated.extraction_error) {
+                        stopReason = `Stopped: ${f}.`;
+                        done++;
+                        render();
+                        break;
+                    }
+                } else stillNeeds++;
+            } catch (err) {
+                failed++;
+                stopReason = `Stopped: ${err.message}`;
+                done++;
+                break;
+            }
+            done++;
+            render();
+        }
+        render();
+        retryAllBtn.disabled = false;
+        stopBtn.classList.add('hidden');
+        const summary = `Processed ${done} of ${targets.length}: <strong>${cleared}</strong> completed and left the queue, ` +
+            `<strong>${stillNeeds}</strong> still need a person, <strong>${failed}</strong> failed.`;
+        showStatus(stopReason ? `${summary} ${esc(stopReason)}` : summary, failed ? 'warn' : 'ok');
+    });
+
+    stopBtn.addEventListener('click', () => { stopRequested = true; stopBtn.disabled = true; setTimeout(() => { stopBtn.disabled = false; }, 500); });
+
     async function loadTypeLabels() {
         try {
             const res = await fetch('/api/document-types');
             const data = await res.json();
             (data.document_types || []).forEach((t) => { typeLabels[t.key] = t.label; });
-        } catch (err) {
-            /* fall back to key-based labels */
-        }
+        } catch (err) { /* fall back to key-based labels */ }
     }
 
     refreshBtn.addEventListener('click', loadQueue);
@@ -114,4 +317,3 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock %}
-
