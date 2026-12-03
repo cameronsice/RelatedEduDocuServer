@@ -64,12 +64,55 @@
             <p>Try adjusting your search criteria</p>
         </div>
 
+        <div id="merge-suggestions"></div>
+
         <div id="results-grid" class="documents-grid"></div>
 
         <div id="pagination" class="pagination hidden">
             <button id="prev-page" class="btn btn-secondary" disabled>← Previous</button>
             <span id="page-info" class="page-info"></span>
             <button id="next-page" class="btn btn-secondary">Next →</button>
+        </div>
+    </div>
+</div>
+
+<!-- Merge: floating selection bar -->
+<div id="merge-bar" class="merge-bar">
+    <span id="merge-count">0 selected</span>
+    <button type="button" id="merge-clear" class="btn btn-secondary btn-small">Clear</button>
+    <button type="button" id="merge-open" class="btn btn-primary" disabled>Merge selected</button>
+</div>
+
+<!-- Merge: dialog -->
+<div id="merge-overlay" class="merge-overlay hidden">
+    <div class="merge-modal" role="dialog" aria-modal="true" aria-labelledby="merge-title">
+        <div class="merge-modal-header">
+            <div>
+                <h2 id="merge-title">Merge documents</h2>
+                <span class="hint">They'll become one record with a single combined PDF.</span>
+            </div>
+            <button type="button" id="merge-close" class="btn btn-secondary btn-small" aria-label="Close">✕</button>
+        </div>
+        <div id="merge-warnings" class="merge-warnings"></div>
+        <div class="merge-modal-body">
+            <div class="merge-col">
+                <h3>1 · Page order</h3>
+                <span class="hint">Drag (or use the arrows) to set the order. Sorted by module number to start with. The first document is the master.</span>
+                <div id="merge-sources"></div>
+                <div id="merge-total" class="merge-total"></div>
+            </div>
+            <div class="merge-col">
+                <h3>2 · Details for the merged record</h3>
+                <span class="hint">Taken from the master (#1). Fields blank on the master are filled from the next document that has them. You can edit them after merging.</span>
+                <div id="merge-fields"></div>
+            </div>
+        </div>
+        <div class="merge-modal-footer">
+            <label><input type="radio" name="merge-originals" value="archive" checked> Archive originals (can be undone)</label>
+            <label><input type="radio" name="merge-originals" value="delete"> Delete originals</label>
+            <span class="grow"></span>
+            <button type="button" id="merge-cancel" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="merge-confirm" class="btn btn-primary">Merge</button>
         </div>
     </div>
 </div>
@@ -148,6 +191,7 @@ document.addEventListener('DOMContentLoaded', function() {
         resultsLoading.classList.remove('hidden');
         resultsEmpty.classList.add('hidden');
         resultsGrid.innerHTML = '';
+        document.getElementById('merge-suggestions').innerHTML = '';
 
         const formData = new FormData(searchForm);
         const params = new URLSearchParams();
@@ -174,6 +218,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             resultsCount.textContent = `${data.total} document${data.total !== 1 ? 's' : ''} found`;
 
+            renderMergeSuggestions(data.documents);
             data.documents.forEach(doc => {
                 const card = createDocumentCard(doc);
                 resultsGrid.appendChild(card);
@@ -217,7 +262,231 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
         `;
 
-        return card;
+        // Wrap the card so the select checkbox sits outside the link.
+        const wrap = document.createElement('div');
+        wrap.className = 'card-wrap' + (selected.has(doc.id) ? ' selected' : '');
+        wrap.dataset.id = doc.id;
+        const group = groupOf(doc);
+        const pill = group && groupSizes[group] > 1 ? `<span class="merge-pill">🧩 ${groupSizes[group]} uploads</span>` : '';
+        const select = document.createElement('label');
+        select.className = 'card-select';
+        select.innerHTML = `<input type="checkbox" ${selected.has(doc.id) ? 'checked' : ''}> Select${pill}`;
+        select.querySelector('input').addEventListener('change', (e) => {
+            toggleSelected(doc, e.target.checked);
+        });
+        wrap.appendChild(select);
+        wrap.appendChild(card);
+        return wrap;
+    }
+
+    // ===== Merge =========================================================
+    // Selection persists across searches/pages so uploads found with
+    // different searches can be merged together.
+    const selected = new Map();   // id -> document
+    let groupSizes = {};
+    let mergeOrder = [];          // ordered ids shown in the dialog
+    let mergeBusy = false;
+
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const mergeBar = document.getElementById('merge-bar');
+    const mergeOverlay = document.getElementById('merge-overlay');
+
+    // Same student = same type and same student ID (or same name if no ID).
+    function groupOf(doc) {
+        if (doc.student_id) return `${doc.document_type}|id:${doc.student_id}`;
+        if (doc.student_name) return `${doc.document_type}|name:${doc.student_name.trim().toLowerCase()}`;
+        return null;
+    }
+
+    function renderMergeSuggestions(docs) {
+        const groups = {};
+        docs.forEach((d) => {
+            const g = groupOf(d);
+            if (g) (groups[g] = groups[g] || []).push(d);
+        });
+        groupSizes = Object.fromEntries(Object.entries(groups).map(([g, list]) => [g, list.length]));
+        const box = document.getElementById('merge-suggestions');
+        box.innerHTML = '';
+        Object.values(groups)
+            .filter((list) => list.length > 1)
+            .sort((a, b) => b.length - a.length)
+            .slice(0, 3)
+            .forEach((list) => {
+                const d = list[0];
+                const banner = document.createElement('div');
+                banner.className = 'merge-suggest';
+                banner.innerHTML = `
+                    <span style="font-size:1.4rem">🧩</span>
+                    <div class="grow">
+                        <strong>${list.length} separate ${esc((d.document_type || '').toUpperCase())} uploads look like the same student</strong><br>
+                        <span class="muted">${esc(d.student_name || 'Unknown student')}${d.student_id ? ' · ID ' + esc(d.student_id) : ''}${d.course_name ? ' · ' + esc(d.course_name) : ''}</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-small" data-act="select">Select these ${list.length}</button>
+                    <button type="button" class="btn btn-primary btn-small" data-act="merge">Review &amp; merge →</button>`;
+                banner.querySelector('[data-act="select"]').onclick = () => list.forEach((x) => toggleSelected(x, true));
+                banner.querySelector('[data-act="merge"]').onclick = () => {
+                    selected.clear();
+                    list.forEach((x) => selected.set(x.id, x));
+                    syncSelection();
+                    openMerge(true);
+                };
+                box.appendChild(banner);
+            });
+    }
+
+    function toggleSelected(doc, on) {
+        if (on) selected.set(doc.id, doc); else selected.delete(doc.id);
+        syncSelection();
+    }
+
+    function syncSelection() {
+        document.querySelectorAll('.card-wrap').forEach((w) => {
+            const on = selected.has(w.dataset.id);
+            w.classList.toggle('selected', on);
+            const cb = w.querySelector('.card-select input');
+            if (cb) cb.checked = on;
+        });
+        const n = selected.size;
+        mergeBar.classList.toggle('show', n > 0);
+        document.getElementById('merge-count').textContent = `${n} selected`;
+        const openBtn = document.getElementById('merge-open');
+        openBtn.disabled = n < 2;
+        openBtn.textContent = n >= 2 ? `🧩 Merge ${n} documents` : 'Select 2+ to merge';
+    }
+
+    async function loadPreview(ids, autoSort) {
+        const res = await fetch(`/api/documents/merge/preview?auto_sort=${autoSort}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ document_ids: ids }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        return body;
+    }
+
+    async function openMerge(autoSort) {
+        try {
+            const plan = await loadPreview([...selected.keys()], autoSort);
+            renderMergePlan(plan);
+            mergeOverlay.classList.remove('hidden');
+        } catch (err) {
+            utils.showNotification('Cannot merge: ' + err.message, 'error');
+        }
+    }
+
+    async function reorder(newOrder) {
+        try {
+            renderMergePlan(await loadPreview(newOrder, false));
+        } catch (err) {
+            utils.showNotification('Preview failed: ' + err.message, 'error');
+        }
+    }
+
+    function renderMergePlan(plan) {
+        mergeOrder = plan.document_ids;
+        const n = plan.sections.length;
+        document.getElementById('merge-title').textContent = `Merge ${n} documents`;
+        document.getElementById('merge-confirm').textContent = `Merge into 1 document`;
+        document.getElementById('merge-warnings').innerHTML = plan.warnings
+            .map((w) => `<div class="alert alert-warning">⚠ ${esc(w)}</div>`).join('');
+
+        const list = document.getElementById('merge-sources');
+        list.innerHTML = plan.sections.map((s, i) => `
+            <div class="merge-src" draggable="true" data-id="${s.document_id}">
+                <span class="grip">⋮⋮</span>
+                <span class="merge-ord">${i + 1}</span>
+                <img src="/api/documents/${s.document_id}/preview/1" alt="" onerror="this.src='/static/images/no-preview.svg'">
+                <div class="meta">
+                    <b>${esc(s.label)}${i === 0 ? '<span class="master-tag">MASTER</span>' : ''}</b>
+                    <span class="hint">${esc(s.original_filename)} · ${s.page_count} page${s.page_count === 1 ? '' : 's'} · p.${s.start_page}–${s.start_page + s.page_count - 1}${s.requires_review ? ' · needs review' : ''}</span>
+                </div>
+                <div class="merge-arrows">
+                    <button type="button" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
+                    <button type="button" data-mv="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
+                </div>
+            </div>`).join('');
+        document.getElementById('merge-total').innerHTML =
+            `<strong>${plan.total_pages} pages</strong> in one combined PDF`;
+
+        list.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => {
+            const id = b.closest('.merge-src').dataset.id;
+            const i = mergeOrder.indexOf(id), j = i + Number(b.dataset.mv);
+            const next = [...mergeOrder];
+            [next[i], next[j]] = [next[j], next[i]];
+            reorder(next);
+        });
+        let dragId = null;
+        list.querySelectorAll('.merge-src').forEach((el) => {
+            el.ondragstart = () => { dragId = el.dataset.id; el.classList.add('dragging'); };
+            el.ondragend = () => el.classList.remove('dragging');
+            el.ondragover = (e) => { e.preventDefault(); el.classList.add('over'); };
+            el.ondragleave = () => el.classList.remove('over');
+            el.ondrop = (e) => {
+                e.preventDefault();
+                el.classList.remove('over');
+                if (!dragId || dragId === el.dataset.id) return;
+                const movingDown = mergeOrder.indexOf(dragId) < mergeOrder.indexOf(el.dataset.id);
+                const next = mergeOrder.filter((x) => x !== dragId);
+                next.splice(next.indexOf(el.dataset.id) + (movingDown ? 1 : 0), 0, dragId);
+                reorder(next);
+            };
+        });
+
+        document.getElementById('merge-fields').innerHTML = plan.fields.map((f) => {
+            let from = '';
+            if (f.from_index === 0) from = '<span class="from">from #1</span>';
+            else if (f.from_index != null) from = `<span class="from filled">blank on #1 · from #${f.from_index + 1}</span>`;
+            const value = f.value ? esc(f.value) : '<span class="empty">blank on all</span>';
+            return `<div class="merge-field"><span class="lbl">${esc(f.label)}</span><span>${value}</span>${from}</div>`;
+        }).join('');
+    }
+
+    function closeMerge() {
+        if (!mergeBusy) mergeOverlay.classList.add('hidden');
+    }
+
+    document.getElementById('merge-open').onclick = () => openMerge(true);
+    document.getElementById('merge-clear').onclick = () => { selected.clear(); syncSelection(); };
+    document.getElementById('merge-close').onclick = closeMerge;
+    document.getElementById('merge-cancel').onclick = closeMerge;
+    mergeOverlay.addEventListener('click', (e) => { if (e.target === mergeOverlay) closeMerge(); });
+
+    document.getElementById('merge-confirm').onclick = async () => {
+        const deleteOriginals = document.querySelector('input[name="merge-originals"]:checked').value === 'delete';
+        if (deleteOriginals && !confirm('Delete the original uploads after merging? The merge cannot be undone.')) return;
+        const btn = document.getElementById('merge-confirm');
+        mergeBusy = true;
+        btn.disabled = true;
+        btn.textContent = 'Merging…';
+        try {
+            const res = await fetch('/api/documents/merge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ document_ids: mergeOrder, delete_originals: deleteOriginals }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            window.location.href = `/documents/${body.id}?merged=1`;
+        } catch (err) {
+            utils.showNotification('Merge failed: ' + err.message, 'error');
+            mergeBusy = false;
+            btn.disabled = false;
+            btn.textContent = 'Merge into 1 document';
+        }
+    };
+
+    // /search?merge=id1,id2 (from a document page's merge suggestion):
+    // preselect those documents and open the dialog.
+    const preselect = new URLSearchParams(window.location.search).get('merge');
+    if (preselect) {
+        Promise.all(preselect.split(',').map((id) =>
+            fetch(`/api/documents/${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null))
+        )).then((docs) => {
+            docs.filter(Boolean).forEach((d) => selected.set(d.id, d));
+            syncSelection();
+            if (selected.size >= 2) openMerge(true);
+        });
     }
 });
 </script>

@@ -37,6 +37,15 @@ class Document(Base):
     ai_output_tokens = Column(Integer, nullable=True)
     requires_review = Column(Boolean, nullable=False, default=False)
     review_reason = Column(String(500), nullable=True)
+    # Merging: separate uploads for the same student can be combined into one
+    # document. The originals are archived (kept, but hidden from lists and
+    # search) by pointing merged_into_id at the new document, so the merge can
+    # be undone. The merged document records its sections (one per original,
+    # in page order) as [{document_id, original_filename, label, start_page,
+    # page_count}].
+    merged_into_id = Column(Uuid(as_uuid=True), nullable=True, index=True)
+    archived_at = Column(DateTime, nullable=True)
+    merge_sections = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

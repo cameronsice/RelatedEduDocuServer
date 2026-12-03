@@ -36,7 +36,8 @@ def search_documents(
     The general query searches across student name, course name, 
     assignment name, and OCR text.
     """
-    base_query = db.query(Document)
+    # Documents archived by a merge are hidden (the merged copy is shown).
+    base_query = db.query(Document).filter(Document.merged_into_id.is_(None))
     filters = []
     
     # General search query - searches across multiple fields, including any
@@ -110,7 +111,7 @@ def list_students(
     db: Session = Depends(get_db)
 ):
     """Get a list of unique student names."""
-    base_query = db.query(Document.student_name).distinct()
+    base_query = db.query(Document.student_name).filter(Document.merged_into_id.is_(None)).distinct()
     
     if query:
         base_query = base_query.filter(
@@ -134,7 +135,7 @@ def list_courses(
     db: Session = Depends(get_db)
 ):
     """Get a list of unique course names."""
-    base_query = db.query(Document.course_name).distinct()
+    base_query = db.query(Document.course_name).filter(Document.merged_into_id.is_(None)).distinct()
     
     if query:
         base_query = base_query.filter(
@@ -159,7 +160,7 @@ def list_assignments(
     db: Session = Depends(get_db)
 ):
     """Get a list of unique assignment names."""
-    base_query = db.query(Document.assignment_name).distinct()
+    base_query = db.query(Document.assignment_name).filter(Document.merged_into_id.is_(None)).distinct()
     
     if query:
         base_query = base_query.filter(

@@ -17,12 +17,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, SessionLocal
 from app.models import Document
-from app.schemas import DocumentResponse, DocumentUpdate, DocumentListResponse
+from app.schemas import DocumentResponse, DocumentUpdate, DocumentListResponse, MergeRequest
 from app.services.storage import storage_service
 from app.services.ocr_service import ocr_service
 from app.services.ai_extractor import ai_extractor_service
 from app.services.document_types import document_type_service
 from app.services import field_values
+from app.services import merge as merge_service
 from app.services.settings import settings_service
 from app.services.rules_extractor import rules_extractor, validate_sa_id
 from app.config import SCAN_REVIEW_HOLD_PATH
@@ -231,9 +232,10 @@ def list_documents(
     """List all documents with pagination."""
     offset = (page - 1) * page_size
     
-    total = db.query(Document).count()
+    base_query = merge_service.active_documents(db)
+    total = base_query.count()
     documents = (
-        db.query(Document)
+        base_query
         .order_by(Document.created_at.desc())
         .offset(offset)
         .limit(page_size)
@@ -257,7 +259,7 @@ def list_review_queue(
     """List documents that require manual review."""
     offset = (page - 1) * page_size
 
-    base_query = db.query(Document).filter(Document.requires_review.is_(True))
+    base_query = merge_service.active_documents(db).filter(Document.requires_review.is_(True))
     total = base_query.count()
     documents = (
         base_query
@@ -373,6 +375,56 @@ async def bulk_upload_document(file: UploadFile = File(...)):
     return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
 
+@router.post("/merge/preview")
+def preview_merge(request: MergeRequest, auto_sort: bool = False, db: Session = Depends(get_db)):
+    """
+    Show what merging these documents would produce, without changing
+    anything: sections in page order, the merged record's field values (the
+    first document is the master; its blanks are filled from later documents)
+    and warnings. ``auto_sort=true`` orders them by module number first.
+    """
+    return merge_service.preview_merge(db, request.document_ids, auto_sort=auto_sort)
+
+
+@router.post("/merge", response_model=DocumentResponse)
+def merge_documents(request: MergeRequest, db: Session = Depends(get_db)):
+    """
+    Merge documents (in the given order) into one new document with a single
+    combined PDF. The first document is the master for all field values. The
+    originals are archived so the merge can be undone, unless
+    ``delete_originals`` is true.
+    """
+    try:
+        merged = merge_service.merge_documents(db, request.document_ids, request.delete_originals)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Merge failed for %s", request.document_ids)
+        raise HTTPException(status_code=500, detail=f"Merge failed: {exc}"[:300])
+    return build_document_response(db, merged)
+
+
+@router.post("/{document_id:uuid}/unmerge")
+def unmerge_document(document_id: UUID, db: Session = Depends(get_db)):
+    """Undo a merge: restore the original documents and delete the merged one."""
+    restored = merge_service.unmerge_document(db, document_id)
+    return {"restored_document_ids": [str(i) for i in restored]}
+
+
+@router.get("/{document_id:uuid}/merge-candidates", response_model=List[DocumentResponse])
+def get_merge_candidates(document_id: UUID, db: Session = Depends(get_db)):
+    """Other uploads that look like they belong to the same student (same
+    type, same student ID - or same name when there is no ID)."""
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.merged_into_id:
+        return []
+    return [DocumentResponse.model_validate(d) for d in merge_service.merge_candidates(db, document)]
+
+
 @router.get("/{document_id:uuid}", response_model=DocumentResponse)
 def get_document(document_id: UUID, db: Session = Depends(get_db)):
     """Get a specific document by ID."""
@@ -458,6 +510,13 @@ def delete_document(document_id: UUID, db: Session = Depends(get_db)):
 
     # Remove any custom field values for this document
     field_values.delete_values(db, document.id)
+
+    # A merged document owns its archived originals; delete them too so they
+    # aren't left hidden forever. (Use "Undo merge" to get them back instead.)
+    for original in db.query(Document).filter(Document.merged_into_id == document.id).all():
+        storage_service.delete_document(original.stored_path)
+        field_values.delete_values(db, original.id)
+        db.delete(original)
 
     # Delete from database
     db.delete(document)

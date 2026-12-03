@@ -49,6 +49,8 @@ class DocumentResponse(DocumentBase):
     requires_review: bool
     review_reason: Optional[str] = None
     custom_fields: Optional[dict[str, Any]] = None
+    merged_into_id: Optional[UUID] = None
+    merge_sections: Optional[list[dict[str, Any]]] = None
     created_at: datetime
     updated_at: datetime
 
@@ -62,6 +64,13 @@ class DocumentListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class MergeRequest(BaseModel):
+    """Merge several documents into one. Order = page order; the first
+    document is the master whose field values the merged record keeps."""
+    document_ids: list[UUID] = Field(..., min_length=2)
+    delete_originals: bool = False
 
 
 class SearchQuery(BaseModel):

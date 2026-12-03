@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-03
+
+- **Merge documents**: separate uploads for the same student (e.g. one PDF per
+  module) can be combined into one document with a single PDF. Select 2+ cards
+  on the Search page (or use the "N separate uploads look like the same
+  student" suggestion, also shown on a document's page), set the page order in
+  the merge dialog, and merge. The first document is the master for all field
+  values; its blank fields are filled from the later documents. Originals are
+  archived (hidden, files kept) and **Undo merge** restores them; or they can
+  be deleted at merge time. The merged document's page shows its sections
+  (jump to a module) and where it was merged from. No new dependency: PDFs
+  are combined with poppler's `pdfunite`. New columns `merged_into_id`,
+  `archived_at`, `merge_sections` (added automatically on start-up).
+
 ## 2026-09-03
 
 - Document type auto-identification is now configuration: each type has

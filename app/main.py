@@ -200,9 +200,10 @@ async def home(request: Request):
     db = SessionLocal()
     try:
         from app.models import Document
-        recent_docs = db.query(Document).order_by(Document.created_at.desc()).limit(10).all()
-        total_docs = db.query(Document).count()
-        review_count = db.query(Document).filter(Document.requires_review.is_(True)).count()
+        active = db.query(Document).filter(Document.merged_into_id.is_(None))
+        recent_docs = active.order_by(Document.created_at.desc()).limit(10).all()
+        total_docs = active.count()
+        review_count = active.filter(Document.requires_review.is_(True)).count()
         type_labels = {t["key"]: t["label"] for t in document_type_service.list_all(db)}
 
         return templates.TemplateResponse(
@@ -299,6 +300,15 @@ async def view_document(request: Request, document_id: str):
         from app.services.field_values import get_values
         custom_values = get_values(db, document.id)
 
+        # Merge context: where an archived original went, or which documents
+        # a merged document was made from.
+        merged_into = None
+        if document.merged_into_id:
+            merged_into = db.query(Document).filter(Document.id == document.merged_into_id).first()
+        can_unmerge = bool(document.merge_sections) and (
+            db.query(Document).filter(Document.merged_into_id == document.id).count() > 0
+        )
+
         return templates.TemplateResponse(
             request,
             "document_view.html",
@@ -306,6 +316,8 @@ async def view_document(request: Request, document_id: str):
                 "document": document,
                 "num_pages": num_pages,
                 "custom_values": custom_values,
+                "merged_into": merged_into,
+                "can_unmerge": can_unmerge,
                 "error": None
             }
         )

@@ -18,6 +18,16 @@
 
     <div class="document-layout">
         <div class="document-preview-section">
+            {% if document.merge_sections %}
+            <div class="merge-sections" id="merge-sections">
+                {% for sec in document.merge_sections %}
+                <button type="button" class="merge-section-chip{% if loop.first %} active{% endif %}" data-page="{{ sec.start_page }}">
+                    {{ sec.label }}
+                    <span>p.{{ sec.start_page }}–{{ sec.start_page + sec.page_count - 1 }}</span>
+                </button>
+                {% endfor %}
+            </div>
+            {% endif %}
             <div class="preview-container">
                 <img id="preview-image" src="/api/documents/{{ document.id }}/preview/1" alt="Document Preview">
             </div>
@@ -36,6 +46,26 @@
         </div>
 
         <div class="document-details-section">
+            {% if document.merged_into_id %}
+            <div class="alert alert-info">
+                <strong>Archived:</strong> this upload was merged into another document
+                {% if document.archived_at %}on {{ document.archived_at.strftime('%Y-%m-%d') }}{% endif %}.
+                It's hidden from search and the dashboard.
+                {% if merged_into %}<a href="/documents/{{ merged_into.id }}">Open the merged document →</a>{% endif %}
+            </div>
+            {% endif %}
+            {% if document.merge_sections %}
+            <div class="alert alert-success merge-banner">
+                <span class="grow">
+                    <strong>Merged from {{ document.merge_sections|length }} uploads</strong> into one {{ num_pages }}-page document.<br>
+                    <span class="muted">{% if can_unmerge %}The originals are archived and can be restored.{% else %}The originals were deleted when merging.{% endif %}</span>
+                </span>
+                {% if can_unmerge %}
+                <button type="button" id="unmerge-btn" class="btn btn-secondary btn-small">Undo merge</button>
+                {% endif %}
+            </div>
+            {% endif %}
+            <div id="merge-suggestion" class="alert alert-info merge-banner hidden"></div>
             <div class="alert {% if document.requires_review %}alert-warning{% else %}alert-success{% endif %}">
                 {% if document.requires_review %}
                 <strong>Needs Review:</strong> {{ document.review_reason or 'Missing required data' }}
@@ -87,6 +117,14 @@
                     <dd>{{ document.updated_at.strftime('%Y-%m-%d %H:%M') }}</dd>
                     <dt>Extraction</dt>
                     <dd>{{ 'Rules + AI' if document.ai_used else 'Rules only' }}</dd>
+                    {% if document.merge_sections %}
+                    <dt>Merged from</dt>
+                    <dd>
+                        {% for sec in document.merge_sections %}
+                        {{ sec.original_filename }} <span class="field-hint">({{ sec.page_count }}p · {{ sec.label }})</span>{% if not loop.last %}<br>{% endif %}
+                        {% endfor %}
+                    </dd>
+                    {% endif %}
                 </dl>
             </div>
         </div>
@@ -130,7 +168,52 @@ document.addEventListener('DOMContentLoaded', function() {
         if (pageInfo) pageInfo.textContent = `Page ${currentPreviewPage} of ${numPages}`;
         if (prevPreview) prevPreview.disabled = currentPreviewPage <= 1;
         if (nextPreview) nextPreview.disabled = currentPreviewPage >= numPages;
+        // Highlight the merged section the current page belongs to.
+        const chips = [...document.querySelectorAll('.merge-section-chip')];
+        let active = null;
+        chips.forEach((c) => { if (Number(c.dataset.page) <= currentPreviewPage) active = c; });
+        chips.forEach((c) => c.classList.toggle('active', c === active));
     }
+
+    // --- Merge ------------------------------------------------------------
+    document.querySelectorAll('.merge-section-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            currentPreviewPage = Math.min(Number(chip.dataset.page), numPages);
+            updatePreview();
+        });
+    });
+
+    const unmergeBtn = document.getElementById('unmerge-btn');
+    if (unmergeBtn) {
+        unmergeBtn.addEventListener('click', async () => {
+            if (!confirm('Undo this merge? The original uploads come back and this merged document is deleted (including any edits made to it).')) return;
+            unmergeBtn.disabled = true;
+            try {
+                const response = await fetch(`/api/documents/${documentId}/unmerge`, { method: 'POST' });
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`);
+                window.location.href = `/documents/${body.restored_document_ids[0]}`;
+            } catch (error) {
+                showNotification('Undo failed: ' + error.message, 'error');
+                unmergeBtn.disabled = false;
+            }
+        });
+    }
+
+    // Other uploads for the same student -> offer to merge them.
+    {% if not document.merged_into_id %}
+    fetch(`/api/documents/${documentId}/merge-candidates`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((others) => {
+            if (!others.length) return;
+            const box = document.getElementById('merge-suggestion');
+            const ids = [documentId, ...others.map((d) => d.id)].join(',');
+            box.innerHTML = `<span class="grow"><strong>${others.length} other upload${others.length === 1 ? '' : 's'} for this student</strong> (same type and ID).<br><span class="muted">Combine them into one document?</span></span>
+                <a class="btn btn-primary btn-small" href="/search?merge=${ids}">Review &amp; merge →</a>`;
+            box.classList.remove('hidden');
+        })
+        .catch(() => {});
+    {% endif %}
 
     // --- Type-aware fields ---------------------------------------------
     // Current stored values, used to prefill fields and preserve edits when
@@ -277,7 +360,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // Delete button
     const deleteBtn = document.getElementById('delete-btn');
     deleteBtn.addEventListener('click', async () => {
-        if (!confirm('Are you sure you want to delete this document? This action cannot be undone.')) {
+        const deleteMsg = {{ 'true' if can_unmerge else 'false' }}
+            ? 'Delete this merged document AND its archived original uploads? This cannot be undone. (Use "Undo merge" to get the originals back instead.)'
+            : 'Are you sure you want to delete this document? This action cannot be undone.';
+        if (!confirm(deleteMsg)) {
             return;
         }
 

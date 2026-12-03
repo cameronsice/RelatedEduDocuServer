@@ -39,6 +39,9 @@ def _ensure_sqlite_columns():
             "extraction_error": "VARCHAR(500)",
             "ai_input_tokens": "INTEGER",
             "ai_output_tokens": "INTEGER",
+            "merged_into_id": "CHAR(32)",
+            "archived_at": "DATETIME",
+            "merge_sections": "JSON",
         },
         "document_types": {
             "detect_keywords": "JSON",
@@ -132,6 +135,15 @@ def init_db():
         )
         conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS ai_input_tokens INTEGER"))
         conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS ai_output_tokens INTEGER"))
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS merged_into_id UUID"))
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP"))
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS merge_sections JSON"))
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_documents_merged_into_id "
+                "ON documents (merged_into_id)"
+            )
+        )
         conn.execute(text("ALTER TABLE document_types ADD COLUMN IF NOT EXISTS detect_keywords JSON"))
         conn.execute(text("ALTER TABLE document_types ADD COLUMN IF NOT EXISTS filename_patterns JSON"))
         conn.execute(

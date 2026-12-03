@@ -47,6 +47,15 @@ assume an internal/trusted network or add auth as needed.
 - **GET** `/api/documents/{document_id}/file` — download the stored file.
 - **GET** `/api/documents/{document_id}/preview/{page_num}` — JPEG preview for a page (1-based).
 
+### Merge
+Combine separate uploads for the same student (e.g. one PDF per module) into one document.
+List, review-queue, search and the dashboard hide originals archived by a merge.
+- **POST** `/api/documents/merge/preview?auto_sort=false` — body `{"document_ids": [...]}` (≥2, order = page order). Changes nothing. Returns `{document_ids, document_type, sections: [{document_id, label, original_filename, start_page, page_count, ...}], total_pages, fields: [{key, label, value, from_index}], warnings}`. `auto_sort=true` orders by module number (from assignment name or filename, e.g. `m1`, `Module 2`).
+- **POST** `/api/documents/merge` — body `{"document_ids": [...], "delete_originals": false}` → `DocumentResponse` of the new document. One combined PDF (poppler `pdfunite`; images become PDF pages). The **first document is the master**: its type and field values (core + custom) are kept; fields blank on the master are filled from the next document that has them. OCR text is concatenated; no OCR/AI is re-run. Originals are archived (`merged_into_id` set, files kept) unless `delete_originals` is true.
+- **POST** `/api/documents/{document_id}/unmerge` → `{"restored_document_ids": [...]}`. Restores the archived originals and deletes the merged document. 400 if the originals were deleted.
+- **GET** `/api/documents/{document_id}/merge-candidates` → `[DocumentResponse]` — other active documents of the same type with the same student ID (or same name when there is no ID).
+- Deleting a merged document also deletes its archived originals.
+
 ---
 
 ## Document types — `/api/document-types`

@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mockup – Merge Documents</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg1:#0f1419;--bg2:#1a2332;--bg3:#243447;--card:#1e2d3d;--hover:#2a3f54;
+  --accent:#00d4aa;--accent-h:#00f5c4;--accent-m:rgba(0,212,170,.15);
+  --t1:#e8eef4;--t2:#8899a6;--t3:#5c6f7f;--border:#2f4054;--border2:#3d5266;
+  --warn:#ffb347;--warn-m:rgba(255,179,71,.14);--danger:#ff6b6b;
+  --sans:'DM Sans',-apple-system,BlinkMacSystemFont,sans-serif;--mono:'JetBrains Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--sans);background:var(--bg1);color:var(--t1);line-height:1.5;min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+.mock-bar{background:#3a2a55;color:#e9dcff;font-size:13px;padding:8px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.mock-bar b{margin-right:4px}
+.mock-bar button{background:transparent;border:1px solid #8a6cc0;color:#e9dcff;border-radius:999px;padding:3px 12px;cursor:pointer;font:inherit}
+.mock-bar button.on{background:#8a6cc0;color:#fff}
+.nav{background:var(--bg2);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;font-weight:500;font-size:18px}
+.brand i{width:26px;height:26px;border-radius:50%;border:4px solid #3fa9f5;background:#e8eef4;display:inline-block}
+.nav-links{display:flex;gap:6px}
+.nav-links span{padding:8px 16px;border-radius:8px;color:var(--t2);font-size:15px}
+.nav-links span.active{background:var(--bg3);color:var(--accent)}
+main{max-width:1200px;margin:0 auto;padding:36px 24px 120px}
+h1{font-size:34px;background:linear-gradient(90deg,#e8eef4,var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:6px}
+.sub{color:var(--t2);margin-bottom:24px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px}
+.btn{font:inherit;font-size:14px;border:none;border-radius:8px;padding:9px 18px;cursor:pointer;background:var(--bg3);color:var(--t1)}
+.btn:hover{background:var(--hover)}
+.btn-primary{background:var(--accent);color:#06221c;font-weight:500}
+.btn-primary:hover{background:var(--accent-h)}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed}
+.btn-small{padding:4px 10px;font-size:13px}
+.btn-link{background:none;color:var(--accent);padding:4px 6px}
+.btn-link:hover{background:none;text-decoration:underline}
+.search-row{display:flex;gap:12px;margin-bottom:18px}
+.search-row input{flex:1;background:var(--bg2);border:1px solid var(--border);color:var(--t1);border-radius:8px;padding:11px 14px;font:inherit}
+.banner{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:12px;margin-bottom:18px;border:1px solid}
+.banner.suggest{background:var(--accent-m);border-color:rgba(0,212,170,.4)}
+.banner.ok{background:rgba(0,212,170,.10);border-color:rgba(0,212,170,.45)}
+.banner.warn{background:var(--warn-m);border-color:rgba(255,179,71,.45)}
+.banner .grow{flex:1}
+.banner .icon{font-size:22px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--t2);font-weight:500;text-align:left;padding:14px 16px;border-bottom:1px solid var(--border)}
+td{padding:14px 16px;border-bottom:1px solid var(--border);font-size:15px;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr.sel td{background:rgba(0,212,170,.06)}
+tr.group-start td{border-top:2px solid rgba(0,212,170,.35)}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+.badge{font-size:12px;padding:3px 8px;border-radius:4px;text-transform:uppercase;letter-spacing:.03em}
+.badge.ok{background:var(--accent-m);color:var(--accent)}
+.badge.rev{background:var(--warn-m);color:var(--warn)}
+.badge.merged{background:rgba(63,169,245,.15);color:#6cc0ff}
+.dupe-pill{font-size:11px;color:var(--accent);border:1px solid rgba(0,212,170,.45);border-radius:999px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.muted{color:var(--t2)} .tiny{font-size:12px;color:var(--t3)}
+.action-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(140%);transition:transform .25s ease;background:var(--bg3);border:1px solid var(--border2);border-radius:14px;padding:12px 14px 12px 20px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:50}
+.action-bar.show{transform:translateX(-50%) translateY(0)}
+.action-bar .hint{color:var(--warn);font-size:13px}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(5,10,15,.72);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;z-index:80}
+.overlay.show{display:flex}
+.modal{width:min(1080px,100%);background:var(--bg2);border:1px solid var(--border2);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.modal-h{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.modal-h h2{font-size:22px}
+.modal-b{display:grid;grid-template-columns:1.05fr 1fr;gap:0}
+.col{padding:20px 24px}
+.col+.col{border-left:1px solid var(--border)}
+.col h3{font-size:15px;margin-bottom:4px}
+.col .tiny{margin-bottom:14px;display:block}
+.src{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:grab;transition:border-color .15s}
+.src.dragging{opacity:.4}
+.src.over{border-color:var(--accent)}
+.grip{color:var(--t3);font-size:18px;user-select:none}
+.ord{width:26px;height:26px;border-radius:50%;background:var(--accent-m);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
+.thumbs{display:flex;gap:3px;flex:none}
+.pg{width:22px;height:30px;background:#f3f1ea;border-radius:2px;position:relative;overflow:hidden}
+.pg::before{content:'';position:absolute;left:3px;right:3px;top:5px;height:14px;background:repeating-linear-gradient(#b9b5aa 0 1px,transparent 1px 4px)}
+.pg.more{background:var(--bg3);color:var(--t2);font-size:10px;display:flex;align-items:center;justify-content:center}
+.pg.more::before{display:none}
+.src .meta{flex:1;min-width:0}
+.src .meta b{font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arrows{display:flex;flex-direction:column;gap:2px}
+.arrows button{background:var(--bg3);border:none;color:var(--t2);border-radius:4px;width:24px;height:18px;cursor:pointer;font-size:10px}
+.arrows button:hover{color:var(--accent)}
+.result-box{margin-top:16px;padding:14px;border-radius:10px;border:1px dashed var(--border2);display:flex;gap:14px;align-items:center}
+.result-box .pages{display:flex;gap:2px;flex-wrap:wrap;max-width:260px}
+.result-box .pg{width:14px;height:19px}
+.result-box .pg::before{top:3px;height:9px;left:2px;right:2px}
+.result-box .pg.div{outline:2px solid var(--accent);outline-offset:1px}
+.field{padding:12px 0;border-bottom:1px solid var(--border)}
+.field:last-child{border-bottom:none}
+.field .lbl{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--t2);margin-bottom:6px}
+.agree{color:var(--accent);font-size:12px}
+.conflict{color:var(--warn);font-size:12px}
+.opt{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+.opt:hover{background:var(--card)}
+.opt .from{margin-left:auto;font-size:11px;color:var(--t3)}
+.opt input[type=text]{background:var(--bg1);border:1px solid var(--border);color:var(--t1);border-radius:6px;padding:5px 8px;font:inherit;font-size:14px;flex:1}
+.fixed-val{padding:6px 10px;font-size:14px}
+.after{padding:16px 24px;border-top:1px solid var(--border);display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.after label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--t2);cursor:pointer}
+.after .grow{flex:1}
+/* detail */
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.viewer{padding:22px}
+.viewer .strip{display:flex;gap:10px;overflow-x:auto;padding:6px 2px 12px}
+.viewer .big{width:100%;aspect-ratio:.72;background:#f3f1ea;border-radius:6px;position:relative;margin-bottom:12px;color:#333;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Georgia,serif}
+.viewer .big h4{font-size:22px;margin-bottom:6px}
+.viewer .big p{font-size:13px;color:#666}
+.sec{display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer;flex:none}
+.sec .pg{width:46px;height:62px}
+.sec.on .pg{outline:2px solid var(--accent);outline-offset:2px}
+.sec span{font-size:11px;color:var(--t2)}
+.form{padding:24px}
+.form .f{margin-bottom:16px}
+.form label{display:block;font-size:14px;color:var(--t2);margin-bottom:6px}
+.form .in{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:11px 14px}
+.info{padding:22px 24px;margin-top:22px}
+.info h3{font-size:16px;color:var(--t2);margin-bottom:12px}
+.info .row{display:grid;grid-template-columns:150px 1fr;gap:8px;font-size:14px;padding:4px 0}
+.info .row span:first-child{color:var(--t3)}
+.notes{margin-top:40px;padding:22px 24px;border:1px dashed #8a6cc0;border-radius:12px;background:rgba(138,108,192,.07)}
+.notes h3{color:#cdb8f5;font-size:15px;margin-bottom:8px}
+.notes li{color:var(--t2);font-size:14px;margin:4px 0 4px 18px}
+.hidden{display:none}
+.toast{position:fixed;top:80px;right:24px;background:var(--bg3);border:1px solid var(--accent);border-radius:10px;padding:12px 16px;display:none;gap:12px;align-items:center;z-index:90}
+.toast.show{display:flex}
+</style>
+</head>
+<body>
+
+<div class="mock-bar">
+  <span><b>MOCKUP</b> — Merge documents. Sample data is made up. Jump to a step:</span>
+  <button data-step="1" class="on">1 · Find &amp; select</button>
+  <button data-step="2">2 · Merge dialog</button>
+  <button data-step="3">3 · Merged result</button>
+</div>
+
+<nav class="nav">
+  <div class="brand"><i></i>Related Document Server</div>
+  <div class="nav-links"><span>Dashboard</span><span class="active" id="navSearch">Search</span><span>Review Queue</span><span>Settings</span><span>User Guide</span></div>
+</nav>
+
+<!-- ============ STEP 1: SEARCH + SELECT ============ -->
+<main id="step1">
+  <h1>Search Documents</h1>
+  <p class="sub">Find documents by student, course, ID or any field</p>
+
+  <div class="search-row">
+    <input value="Mokoena">
+    <button class="btn btn-primary">Search</button>
+  </div>
+
+  <div class="banner suggest" id="suggestBanner">
+    <span class="icon">🧩</span>
+    <div class="grow">
+      <b>3 separate POE uploads look like the same student</b><br>
+      <span class="muted">Thandiwe Mokoena · ID 0104150123088 · Generic Management NQF 5 — Modules 1, 2 and 3 were uploaded one by one.</span>
+    </div>
+    <button class="btn btn-small" id="selectGroup">Select these 3</button>
+    <button class="btn btn-primary btn-small" id="reviewMerge">Review &amp; merge →</button>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr>
+        <th style="width:36px"><input type="checkbox" id="selAll"></th>
+        <th>Student</th><th>Student ID</th><th>Course</th><th>Assignment</th><th>Type</th><th>Pages</th><th>Status</th><th>Actions</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="tiny" style="margin-top:10px">Rows with the 🧩 pill share a Student ID + type + course and are suggested merge candidates.</p>
+
+  <div class="notes">
+    <h3>How step 1 behaves</h3>
+    <ul>
+      <li><b>Two ways in:</b> tick 2+ rows manually, or click the suggestion banner. The banner appears when 2+ documents share <i>Student ID + document type + course</i> (falls back to exact student name when there's no ID).</li>
+      <li>The suggestion also shows on the student's Document Details page ("2 other uploads for this student — merge?") and as a filter in the Review Queue.</li>
+      <li>The action bar only allows merging documents of the <b>same type</b>. Mixed types / different student IDs show a warning but you can still override (the dialog will flag the conflict).</li>
+    </ul>
+  </div>
+</main>
+
+<!-- ============ STEP 3: RESULT ============ -->
+<main id="step3" class="hidden">
+  <div style="display:flex;gap:20px;align-items:center;margin-bottom:22px">
+    <a href="#" class="muted" id="backToSearch">← Back</a>
+    <h1 style="margin:0">Document Details</h1>
+  </div>
+
+  <div class="detail">
+    <div>
+      <div class="card viewer">
+        <div class="strip" id="sectionStrip"></div>
+        <div class="big" id="bigPage"><h4>Module 1</h4><p>Business Communication · page 1 of 14</p></div>
+        <div style="display:flex;gap:10px;justify-content:center">
+          <button class="btn btn-primary">Download merged PDF</button>
+          <button class="btn">Download originals (.zip)</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="banner ok" id="mergedBanner">
+        <span class="icon">✅</span>
+        <div class="grow"><b>Merged 3 documents</b> into one 14-page POE.<br><span class="muted">Originals are archived and can be restored for 30 days.</span></div>
+        <button class="btn btn-small" id="undoMerge">Undo merge</button>
+      </div>
+      <div class="card form">
+        <div class="f"><label>Document type</label><div class="in">POE (Grade Books)</div></div>
+        <div class="f"><label>Student Name *</label><div class="in" id="rName">Thandiwe Mokoena</div></div>
+        <div class="f"><label>Student ID *</label><div class="in">0104150123088</div></div>
+        <div class="f"><label>Course Name *</label><div class="in" id="rCourse">Generic Management NQF 5</div></div>
+        <div class="f"><label>Assignment</label><div class="in" id="rAssign">Modules 1–3</div></div>
+        <div class="f"><label>Grade</label><div class="in" id="rGrade">Competent</div></div>
+        <div style="display:flex;gap:10px"><button class="btn btn-primary">Save Changes</button><button class="btn">Split back apart…</button></div>
+      </div>
+      <div class="card info">
+        <h3>File Information</h3>
+        <div class="row"><span>Status</span><span><span class="badge merged">Merged</span> &nbsp;<span class="badge ok">Complete</span></span></div>
+        <div class="row"><span>Pages</span><span>14</span></div>
+        <div class="row"><span>Merged from</span><span id="mergedFrom"></span></div>
+        <div class="row"><span>Merged</span><span>2026-12-03 10:42</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>How step 3 behaves</h3>
+    <ul>
+      <li>The merged record is a normal document: searchable, editable, downloadable. The page strip shows the section boundaries (one per original upload) so you can jump to "Module 2".</li>
+      <li>Originals are <b>archived, not deleted</b> — hidden from search/dashboard, files kept. "Undo merge" restores them and removes the merged copy. After 30 days (configurable) archived originals can be purged.</li>
+      <li>OCR text of all sections is combined so search still hits text from any module; no AI re-extraction is run (no extra cost).</li>
+    </ul>
+  </div>
+</main>
+
+<!-- ============ STEP 2: MODAL ============ -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="modal-h">
+      <div><h2>Merge 3 documents</h2><span class="tiny">They'll become one POE record with a single combined PDF.</span></div>
+      <button class="btn btn-small" id="closeModal">✕</button>
+    </div>
+    <div class="modal-b">
+      <div class="col">
+        <h3>1 · Page order</h3>
+        <span class="tiny">Drag (or use arrows) to set the order. Auto-sorted by module number from the assignment name.</span>
+        <div id="srcList"></div>
+        <div class="result-box">
+          <div class="pages" id="resultPages"></div>
+          <div><b id="resultCount">14 pages</b><br><span class="tiny" style="margin:0">Combined PDF · section breaks outlined</span></div>
+        </div>
+      </div>
+      <div class="col">
+        <h3>2 · Details for the merged record</h3>
+        <span class="tiny">Matching values are kept automatically. Pick one where they differ.</span>
+        <div id="fields"></div>
+      </div>
+    </div>
+    <div class="after">
+      <label><input type="radio" name="orig" checked> Archive originals (can undo for 30 days)</label>
+      <label><input type="radio" name="orig"> Delete originals</label>
+      <span class="grow"></span>
+      <button class="btn" id="cancelModal">Cancel</button>
+      <button class="btn btn-primary" id="doMerge">Merge into 1 document</button>
+    </div>
+  </div>
+</div>
+
+<div class="action-bar" id="actionBar">
+  <span id="selCount">0 selected</span>
+  <span class="hint hidden" id="selHint">⚠ different students selected</span>
+  <button class="btn btn-small" id="clearSel">Clear</button>
+  <button class="btn btn-primary" id="openMerge" disabled>🧩 Merge selected</button>
+</div>
+
+<div class="toast" id="toast"><span>Merge undone — 3 originals restored.</span></div>
+
+<script>
+const docs = [
+  {id:'a',name:'Thandiwe Mokoena',sid:'0104150123088',course:'Generic Management NQF 5',assign:'Module 1 – Business Communication',mod:1,type:'POE',pages:5,grade:'Competent',status:'ok',file:'scan_0412.pdf',group:true},
+  {id:'b',name:'Thandiwe Mokoene',sid:'0104150123088',course:'',assign:'Module 2 – Project Management',mod:2,type:'POE',pages:4,grade:'Competent',status:'rev',file:'scan_0413.pdf',group:true},
+  {id:'c',name:'Thandiwe Mokoena',sid:'0104150123088',course:'Generic Management NQF 5',assign:'Module 3 – Leadership',mod:3,type:'POE',pages:5,grade:'Not Yet Competent',status:'ok',file:'scan_0419.pdf',group:true},
+  {id:'d',name:'Sipho Mokoena',sid:'9811045566081',course:'Wholesale & Retail NQF 4',assign:'—',mod:0,type:'Certificate',pages:1,grade:'—',status:'ok',file:'cert_sm.pdf',group:false},
+];
+const selected = new Set();
+let order = ['a','b','c'];
+const byId = id => docs.find(d=>d.id===id);
+
+function renderRows(){
+  const tb = document.getElementById('rows');
+  tb.innerHTML = docs.map((d,i)=>`
+    <tr class="${selected.has(d.id)?'sel':''} ${d.group&&i===0?'group-start':''}">
+      <td><input type="checkbox" data-id="${d.id}" ${selected.has(d.id)?'checked':''}></td>
+      <td>${d.name}${d.group?'<span class="dupe-pill">🧩 1 of 3</span>':''}</td>
+      <td style="font-family:var(--mono);font-size:13px">${d.sid}</td>
+      <td class="muted">${d.course||'<span class="tiny">(blank)</span>'}</td>
+      <td>${d.assign}</td><td>${d.type}</td><td>${d.pages}</td>
+      <td><span class="badge ${d.status}">${d.status==='ok'?'Complete':'Needs review'}</span></td>
+      <td><button class="btn btn-small btn-link">View</button></td>
+    </tr>`).join('');
+  tb.querySelectorAll('input[type=checkbox]').forEach(cb=>cb.onchange=()=>{
+    cb.checked?selected.add(cb.dataset.id):selected.delete(cb.dataset.id); updateBar(); renderRows();
+  });
+}
+function updateBar(){
+  const n = selected.size, bar=document.getElementById('actionBar');
+  bar.classList.toggle('show', n>0);
+  document.getElementById('selCount').textContent = `${n} selected`;
+  const sids = new Set([...selected].map(id=>byId(id).sid));
+  document.getElementById('selHint').classList.toggle('hidden', sids.size<2);
+  document.getElementById('openMerge').disabled = n<2;
+  document.getElementById('openMerge').textContent = n>=2?`🧩 Merge ${n} documents`:'🧩 Merge selected';
+}
+
+/* ---- modal ---- */
+function renderSources(){
+  const list=document.getElementById('srcList');
+  list.innerHTML = order.map((id,i)=>{const d=byId(id);
+    const th = Array.from({length:Math.min(d.pages,3)},()=>'<div class="pg"></div>').join('') + (d.pages>3?`<div class="pg more">+${d.pages-3}</div>`:'');
+    return `<div class="src" draggable="true" data-id="${id}">
+      <span class="grip">⋮⋮</span><span class="ord">${i+1}</span>
+      <div class="thumbs">${th}</div>
+      <div class="meta"><b>${d.assign}</b><span class="tiny" style="margin:0">${d.file} · ${d.pages} pages · ${d.status==='ok'?'Complete':'Needs review'}</span></div>
+      <div class="arrows"><button data-mv="-1" data-id="${id}">▲</button><button data-mv="1" data-id="${id}">▼</button></div>
+    </div>`}).join('');
+  list.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{
+    const i=order.indexOf(b.dataset.id), j=i+(+b.dataset.mv); if(j<0||j>=order.length)return;
+    [order[i],order[j]]=[order[j],order[i]]; renderSources();
+  });
+  let dragId=null;
+  list.querySelectorAll('.src').forEach(el=>{
+    el.ondragstart=()=>{dragId=el.dataset.id;el.classList.add('dragging')};
+    el.ondragend=()=>el.classList.remove('dragging');
+    el.ondragover=e=>{e.preventDefault();el.classList.add('over')};
+    el.ondragleave=()=>el.classList.remove('over');
+    el.ondrop=e=>{e.preventDefault();el.classList.remove('over');
+      const from=order.indexOf(dragId),to=order.indexOf(el.dataset.id); order.splice(to,0,order.splice(from,1)[0]); renderSources();};
+  });
+  const rp=document.getElementById('resultPages'); let html='', total=0;
+  order.forEach(id=>{const d=byId(id); for(let p=0;p<d.pages;p++){html+=`<div class="pg ${p===0?'div':''}"></div>`;total++;}});
+  rp.innerHTML=html; document.getElementById('resultCount').textContent=`${total} pages`;
+}
+
+const fieldDefs = [
+  {key:'name',label:'Student Name',vals:()=>uniq(order.map(id=>[byId(id).name,id]))},
+  {key:'sid',label:'Student ID',vals:()=>uniq(order.map(id=>[byId(id).sid,id]))},
+  {key:'course',label:'Course Name',vals:()=>uniq(order.filter(id=>byId(id).course).map(id=>[byId(id).course,id])),note:'1 document was blank — ignored'},
+  {key:'assign',label:'Assignment',custom:'Modules 1–3',vals:()=>uniq(order.map(id=>[byId(id).assign,id]))},
+  {key:'grade',label:'Grade',vals:()=>uniq(order.map(id=>[byId(id).grade,id]))},
+];
+function uniq(pairs){const m=new Map();pairs.forEach(([v,id])=>{if(!m.has(v))m.set(v,[]);m.get(v).push(id)});return [...m.entries()]}
+const choice = {};
+function renderFields(){
+  document.getElementById('fields').innerHTML = fieldDefs.map(f=>{
+    const vals=f.vals();
+    if(vals.length===1 && !f.custom){choice[f.key]=vals[0][0];
+      return `<div class="field"><div class="lbl">${f.label}<span class="agree">✓ all match${f.note?' · '+f.note:''}</span></div><div class="fixed-val">${vals[0][0]}</div></div>`;}
+    if(choice[f.key]===undefined) choice[f.key]= f.custom || vals[0][0];
+    const fromLbl = ids=>ids.map(id=>'#'+(order.indexOf(id)+1)).join(', ');
+    let opts = vals.map(([v,ids])=>`<label class="opt"><input type="radio" name="f_${f.key}" value="${v}" ${choice[f.key]===v?'checked':''}> ${v}<span class="from">from ${fromLbl(ids)}</span></label>`).join('');
+    if(f.custom) opts = `<label class="opt"><input type="radio" name="f_${f.key}" value="__c" ${!vals.some(([v])=>v===choice[f.key])?'checked':''}> <input type="text" value="${f.custom}" data-c="${f.key}"><span class="from">suggested</span></label>`+opts;
+    const tag = f.key==='grade'?'<span class="conflict">⚠ differs — each module had its own grade</span>':f.custom?'<span class="agree">combined label suggested</span>':'<span class="conflict">⚠ differs (likely OCR typo)</span>';
+    return `<div class="field"><div class="lbl">${f.label}${tag}</div>${opts}</div>`;
+  }).join('');
+  document.querySelectorAll('#fields input[type=radio]').forEach(r=>r.onchange=()=>{
+    const k=r.name.slice(2); choice[k]= r.value==='__c'? document.querySelector(`[data-c="${k}"]`).value : r.value;});
+  document.querySelectorAll('#fields input[type=text]').forEach(t=>t.oninput=()=>{choice[t.dataset.c]=t.value; t.closest('.opt').querySelector('input[type=radio]').checked=true;});
+}
+function openModal(){
+  if(selected.size<2) ['a','b','c'].forEach(id=>selected.add(id));
+  order=[...selected].sort((x,y)=>byId(x).mod-byId(y).mod);
+  document.querySelector('.modal-h h2').textContent=`Merge ${order.length} documents`;
+  document.getElementById('doMerge').textContent='Merge into 1 document';
+  renderSources(); renderFields(); document.getElementById('overlay').classList.add('show');
+}
+function closeModal(){document.getElementById('overlay').classList.remove('show')}
+
+/* ---- result ---- */
+function showResult(){
+  closeModal(); go(3);
+  document.getElementById('rName').textContent=choice.name||'Thandiwe Mokoena';
+  document.getElementById('rCourse').textContent=choice.course||'Generic Management NQF 5';
+  document.getElementById('rAssign').textContent=choice.assign||'Modules 1–3';
+  document.getElementById('rGrade').textContent=choice.grade||'Competent';
+  const total=order.reduce((s,id)=>s+byId(id).pages,0);
+  document.querySelector('#mergedBanner b').textContent=`Merged ${order.length} documents`;
+  document.getElementById('mergedFrom').innerHTML=order.map(id=>`${byId(id).file} <span class="tiny">(${byId(id).pages}p · ${byId(id).assign.split(' –')[0]})</span>`).join('<br>');
+  let start=1;
+  document.getElementById('sectionStrip').innerHTML=order.map((id,i)=>{const d=byId(id);const s=start;start+=d.pages;
+    return `<div class="sec ${i===0?'on':''}" data-t="${d.assign}" data-p="${s}"><div class="pg"></div><span>${d.assign.split(' –')[0]}</span><span class="tiny">p.${s}–${s+d.pages-1}</span></div>`}).join('');
+  document.querySelectorAll('.sec').forEach(s=>s.onclick=()=>{
+    document.querySelectorAll('.sec').forEach(x=>x.classList.remove('on'));s.classList.add('on');
+    const [m,t]=s.dataset.t.split(' – ');
+    document.getElementById('bigPage').innerHTML=`<h4>${m}</h4><p>${t||''} · page ${s.dataset.p} of ${total}</p>`;});
+  const [m,t]=byId(order[0]).assign.split(' – ');
+  document.getElementById('bigPage').innerHTML=`<h4>${m}</h4><p>${t||''} · page 1 of ${total}</p>`;
+}
+
+function go(n){
+  document.querySelectorAll('.mock-bar button').forEach(b=>b.classList.toggle('on',+b.dataset.step===n));
+  document.getElementById('step1').classList.toggle('hidden',n===3);
+  document.getElementById('step3').classList.toggle('hidden',n!==3);
+  document.getElementById('actionBar').classList.toggle('show',n===1&&selected.size>0);
+  if(n===2) openModal(); else closeModal();
+  window.scrollTo(0,0);
+}
+
+document.querySelectorAll('.mock-bar button').forEach(b=>b.onclick=()=>{const n=+b.dataset.step; if(n===3){order=['a','b','c'];if(!Object.keys(choice).length)renderFields();showResult();} else go(n);});
+document.getElementById('selectGroup').onclick=()=>{['a','b','c'].forEach(id=>selected.add(id));renderRows();updateBar();};
+document.getElementById('reviewMerge').onclick=()=>{selected.clear();['a','b','c'].forEach(id=>selected.add(id));renderRows();updateBar();go(2);};
+document.getElementById('openMerge').onclick=()=>go(2);
+document.getElementById('clearSel').onclick=()=>{selected.clear();renderRows();updateBar();};
+document.getElementById('selAll').onchange=e=>{docs.forEach(d=>e.target.checked?selected.add(d.id):selected.delete(d.id));renderRows();updateBar();};
+document.getElementById('closeModal').onclick=()=>go(1);
+document.getElementById('cancelModal').onclick=()=>go(1);
+document.getElementById('doMerge').onclick=showResult;
+document.getElementById('backToSearch').onclick=e=>{e.preventDefault();go(1)};
+document.getElementById('undoMerge').onclick=()=>{selected.clear();renderRows();go(1);const t=document.getElementById('toast');t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3000);};
+renderRows();
+</script>
+</body>
+</html>
