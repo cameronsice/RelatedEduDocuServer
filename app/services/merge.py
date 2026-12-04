@@ -217,7 +217,12 @@ def _combine_pdf(documents: list[Document], work_dir: Path) -> Path:
         if not path:
             raise HTTPException(status_code=404, detail=f"Stored file missing for {doc.original_filename}")
         if path.suffix.lower() == ".pdf":
-            parts.append(path)
+            # Copy to a plain ASCII name: the Windows pdfunite build can't open
+            # paths with non-ASCII characters (e.g. an em dash from an
+            # extracted course name), and fails with "Couldn't open file".
+            part = work_dir / f"part_{index}.pdf"
+            shutil.copyfile(path, part)
+            parts.append(part)
             continue
         # Image upload: turn it into a one-page PDF first.
         part = work_dir / f"part_{index}.pdf"

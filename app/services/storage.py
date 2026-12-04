@@ -5,6 +5,7 @@ import shutil
 import uuid
 from datetime import datetime
 import re
+import unicodedata
 from pathlib import Path
 from typing import Tuple, Optional
 
@@ -183,8 +184,12 @@ class StorageService:
         """
         if not s or not str(s).strip():
             return "Unknown"
+        # ASCII only: poppler tools on Windows can't open non-ASCII paths.
+        # Dashes become "-", accents are dropped (é -> e), anything else goes.
+        text = re.sub("[‐-―−]", "-", str(s))
+        text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
         # Replace spaces, slashes, backslashes, and other problematic chars with single underscore
-        out = re.sub(r"[\s/\\<>:\"|?*\x00-\x1f]+", "_", str(s).strip())
+        out = re.sub(r"[\s/\\<>:\"|?*\x00-\x1f]+", "_", text.strip())
         out = out.strip("._ ")
         if not out:
             return "Unknown"
